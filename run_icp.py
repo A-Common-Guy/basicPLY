@@ -16,7 +16,7 @@ from pclouder.visualization import plot_convergence, plot_loss_comparison
 
 def run_standard_icp(source_path, target_path, visualize=False, loss_fn='none', 
                      loss_params=None, save_results=True, apply_mirroring=None,
-                     method='point_to_point'):
+                     method='point_to_point', use_opencl=True):
     """Run standard ICP registration."""
     print("\n" + "="*80)
     print("Standard ICP Registration")
@@ -27,7 +27,7 @@ def run_standard_icp(source_path, target_path, visualize=False, loss_fn='none',
     print(f"  Source: {source_path}")
     print(f"  Target: {target_path}")
     
-    icp = ICPRegistration(source_path, target_path)
+    icp = ICPRegistration(source_path, target_path, use_opencl=use_opencl)
     
     print(f"  Source points: {len(icp.source)}")
     print(f"  Target points: {len(icp.target)}")
@@ -68,7 +68,7 @@ def run_standard_icp(source_path, target_path, visualize=False, loss_fn='none',
     return transformation, mean_distances
 
 
-def run_mirroring_icp(source_path, target_path, visualize=False, save_results=True):
+def run_mirroring_icp(source_path, target_path, visualize=False, save_results=True, use_opencl=True):
     """Run ICP with automatic mirroring detection."""
     print("\n" + "="*80)
     print("ICP with Automatic Mirroring Detection")
@@ -79,7 +79,7 @@ def run_mirroring_icp(source_path, target_path, visualize=False, save_results=Tr
     print(f"  Source: {source_path}")
     print(f"  Target: {target_path}")
     
-    icp = ICPRegistration(source_path, target_path)
+    icp = ICPRegistration(source_path, target_path, use_opencl=use_opencl)
     
     print(f"  Source points: {len(icp.source)}")
     print(f"  Target points: {len(icp.target)}")
@@ -114,7 +114,7 @@ def run_mirroring_icp(source_path, target_path, visualize=False, save_results=Tr
     return transformation, mean_distances, mirroring_info
 
 
-def compare_loss_functions(source_path, target_path):
+def compare_loss_functions(source_path, target_path, use_opencl=True):
     """Compare different robust loss functions."""
     print("\n" + "="*80)
     print("Comparing Robust Loss Functions")
@@ -134,7 +134,7 @@ def compare_loss_functions(source_path, target_path):
         print(f"Testing: {description}")
         print("="*80)
         
-        icp = ICPRegistration(source_path, target_path)
+        icp = ICPRegistration(source_path, target_path, use_opencl=use_opencl)
         
         transformation, mean_distances, _ = icp.register(
             max_iterations=100,
@@ -234,6 +234,8 @@ Examples:
     standard_parser.add_argument('--method', type=str, default='point_to_point',
                                 choices=['point_to_point', 'point_to_plane'],
                                 help='ICP method: point_to_point (default) or point_to_plane (faster convergence)')
+    standard_parser.add_argument('--no-opencl', action='store_true',
+                                help='Disable OpenCL GPU acceleration (use CPU only)')
     standard_parser.add_argument('--no-save', action='store_true',
                                 help='Do not save results')
     
@@ -244,6 +246,8 @@ Examples:
     mirror_parser.add_argument('--target', type=str, help='Path to target point cloud', default=None)
     mirror_parser.add_argument('--visualize', action='store_true',
                               help='Show visualization of final result')
+    mirror_parser.add_argument('--no-opencl', action='store_true',
+                              help='Disable OpenCL GPU acceleration (use CPU only)')
     mirror_parser.add_argument('--no-save', action='store_true',
                               help='Do not save results')
     
@@ -252,6 +256,8 @@ Examples:
                                            help='Compare different loss functions')
     compare_parser.add_argument('--source', type=str, help='Path to source point cloud', default=None)
     compare_parser.add_argument('--target', type=str, help='Path to target point cloud', default=None)
+    compare_parser.add_argument('--no-opencl', action='store_true',
+                               help='Disable OpenCL GPU acceleration (use CPU only)')
     
     # Load results
     load_parser = subparsers.add_parser('load', help='Load and visualize saved results')
@@ -286,17 +292,19 @@ Examples:
             loss_fn=args.loss,
             save_results=not args.no_save,
             apply_mirroring=args.mirror,
-            method=args.method
+            method=args.method,
+            use_opencl=not args.no_opencl
         )
     elif args.mode == 'mirroring':
         run_mirroring_icp(
             args.source,
             args.target,
             visualize=args.visualize,
-            save_results=not args.no_save
+            save_results=not args.no_save,
+            use_opencl=not args.no_opencl
         )
     elif args.mode == 'compare':
-        compare_loss_functions(args.source, args.target)
+        compare_loss_functions(args.source, args.target, use_opencl=not args.no_opencl)
     elif args.mode == 'load':
         load_and_visualize(args.file)
 

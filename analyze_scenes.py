@@ -1,14 +1,5 @@
 #!/usr/bin/env python3
-"""
-Comprehensive analysis of the two point cloud scenes to understand
-why they were chosen as ICP case studies.
 
-This script examines:
-- Point cloud statistics (size, density, spatial distribution)
-- Geometric properties (planarity, roughness, structure)
-- Overlap and alignment characteristics
-- Challenges for ICP algorithms
-"""
 
 import numpy as np
 import open3d as o3d

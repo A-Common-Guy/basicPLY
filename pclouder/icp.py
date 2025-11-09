@@ -14,6 +14,7 @@ from .transforms import (compute_transformation, compute_transformation_point_to
                          generate_mirroring_matrices, apply_mirroring as apply_mirroring_transform)
 from .losses import get_loss_function
 from .utils import time_function, nearest_neighbor_search
+from .nn_opencl import get_opencl_searcher
 
 
 class ICPRegistration:
@@ -21,13 +22,14 @@ class ICPRegistration:
     ICP registration with multi-resolution and automatic mirroring detection.
     """
     
-    def __init__(self, source, target):
+    def __init__(self, source, target, use_opencl=True):
         """
         Initialize ICP registration.
         
         Args:
             source: PointCloud object or path to source point cloud file
             target: PointCloud object or path to target point cloud file
+            use_opencl: Whether to try using OpenCL for nearest neighbor search
         """
         if isinstance(source, str):
             source = PointCloud.from_file(source)
@@ -37,6 +39,11 @@ class ICPRegistration:
         self.source = source
         self.target = target
         self.initial_transform = np.eye(4)
+        
+        # Try to initialize OpenCL if requested
+        self.opencl_searcher = None
+        if use_opencl:
+            self.opencl_searcher = get_opencl_searcher()
     
     def register(self, max_iterations=100, quality="medium", 
                  loss_fn='none', loss_params=None, 
@@ -54,6 +61,7 @@ class ICPRegistration:
         print(f"RUNTIME BENCHMARKS - {quality.upper()} QUALITY")
         print(f"{'='*70}")
         print(f"ICP Method: {method.upper().replace('_', '-')}")
+        print(f"NN Search: {'OpenCL (GPU)' if self.opencl_searcher else 'CPU (Parallel)'}")
         print(f"Source points: {len(source_points):,}")
         print(f"Target points: {len(target_points):,}")
         
@@ -236,8 +244,9 @@ class ICPRegistration:
             mirrored_source = PointCloud(self.source.to_o3d())
             mirrored_source._low_res = apply_mirroring_transform(original_low_res, mirroring_matrix)
             
-            # Create temporary ICP instance
-            temp_icp = ICPRegistration(mirrored_source, self.target)
+            # Create temporary ICP instance (preserve OpenCL setting)
+            use_opencl = self.opencl_searcher is not None
+            temp_icp = ICPRegistration(mirrored_source, self.target, use_opencl=use_opencl)
             temp_icp.initial_transform = np.eye(4)
             
             try:
@@ -294,8 +303,9 @@ class ICPRegistration:
             self.source.medium_res, best_result['mirroring_matrix']
         )
         
-        # Create refined ICP instance
-        refined_icp = ICPRegistration(refined_source, self.target)
+        # Create refined ICP instance (preserve OpenCL setting)
+        use_opencl = self.opencl_searcher is not None
+        refined_icp = ICPRegistration(refined_source, self.target, use_opencl=use_opencl)
         refined_icp.initial_transform = best_result['transformation'].copy()
         
         refined_transform, refined_distances, refined_intermediates = refined_icp.register(
@@ -444,13 +454,21 @@ class ICPRegistration:
             raise ValueError(f"Unknown quality: {quality}")
     
     def _find_correspondences(self, source_points, tree_root, target_points, n_jobs=4):
-        """Find nearest neighbor correspondences using parallel processing."""
-        results = Parallel(n_jobs=n_jobs, backend='loky')(
-            delayed(nearest_neighbor_search)(p, tree_root, target_points) 
-            for p in source_points
-        )
-        neighbors, distances = zip(*results)
-        return np.array(neighbors), np.array(distances)
+        """Find nearest neighbor correspondences using OpenCL or CPU parallel processing."""
+        if self.opencl_searcher is not None:
+            # Use OpenCL-accelerated search
+            neighbors, distances = self.opencl_searcher.search(
+                source_points, tree_root, target_points
+            )
+            return neighbors, distances
+        else:
+            # Fall back to CPU-based parallel search
+            results = Parallel(n_jobs=n_jobs, backend='loky')(
+                delayed(nearest_neighbor_search)(p, tree_root, target_points) 
+                for p in source_points
+            )
+            neighbors, distances = zip(*results)
+            return np.array(neighbors), np.array(distances)
     
     def _setup_visualization(self, source_points, target_points, loss_fn):
         """Setup Open3D visualization window."""
